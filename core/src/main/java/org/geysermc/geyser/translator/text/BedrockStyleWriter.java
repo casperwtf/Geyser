@@ -213,6 +213,8 @@ final class BedrockStyleWriter implements FlattenerListener {
      * a colour without a code of its own gets the code of the nearest colour.
      */
     static final class ColorCodes {
+        private static final Class<?> RGB_COLOR = TextColor.color(0x123456).getClass();
+        private final int[] nearest = new int[256];
         private final Object2IntMap<TextColor> codes = new Object2IntOpenHashMap<>();
         private final List<TextColor> colors = new ArrayList<>();
 
@@ -233,8 +235,23 @@ final class BedrockStyleWriter implements FlattenerListener {
                 color = NamedTextColor.WHITE;
             }
             int code = codes.getOrDefault(color, -1);
-            if (code == -1) {
-                code = codes.getInt(TextColor.nearestColorTo(colors, color));
+            if (code != -1) {
+                return (char) code;
+            }
+            if (color.getClass() != RGB_COLOR) {
+                return (char) codes.getInt(TextColor.nearestColorTo(colors, color));
+            }
+
+            // Store the full RGB and its code in one atomic int. Concurrent replacements can only cause misses.
+            int rgb = color.value();
+            int slot = (rgb * 0x9e3779b9) >>> 24;
+            int entry = nearest[slot];
+            if (entry != 0 && (entry >>> 8) == rgb) {
+                return (char) (entry & 0xff);
+            }
+            code = codes.getInt(TextColor.nearestColorTo(colors, color));
+            if (code <= 0xff) {
+                nearest[slot] = (rgb << 8) | code;
             }
             return (char) code;
         }

@@ -33,12 +33,15 @@ import org.cloudburstmc.protocol.common.util.VarInts;
 import org.geysermc.geyser.level.chunk.bitarray.BitArray;
 import org.geysermc.geyser.level.chunk.bitarray.BitArrayVersion;
 
-import java.util.function.IntConsumer;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.nio.ByteOrder;
 
 @Getter
 public class BlockStorage {
 
     public static final int SIZE = 4096;
+    private static final VarHandle INT_LE = MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.LITTLE_ENDIAN);
 
     private final IntList palette;
     private BitArray bitArray;
@@ -73,13 +76,34 @@ public class BlockStorage {
 
     public void writeToNetwork(ByteBuf buffer) {
         buffer.writeByte(getPaletteHeader(bitArray.getVersion(), true));
-
-        for (int word : bitArray.getWords()) {
-            buffer.writeIntLE(word);
+        int[] words = bitArray.getWords();
+        if (words.length != 0) {
+            writeWords(buffer, words);
         }
 
-        bitArray.writeSizeToNetwork(buffer, palette.size());
-        palette.forEach((IntConsumer) id -> VarInts.writeInt(buffer, id));
+        int size = palette.size();
+        bitArray.writeSizeToNetwork(buffer, size);
+        for (int i = 0; i < size; i++) {
+            VarInts.writeInt(buffer, palette.getInt(i));
+        }
+    }
+
+    private static void writeWords(ByteBuf buffer, int[] words) {
+        // Keep Netty's incremental growth and partial writes when the words don't fit.
+        if (!buffer.hasArray() || words.length > buffer.writableBytes() / Integer.BYTES) {
+            for (int word : words) {
+                buffer.writeIntLE(word);
+            }
+            return;
+        }
+
+        byte[] array = buffer.array();
+        int start = buffer.writerIndex();
+        int offset = buffer.arrayOffset() + start;
+        for (int i = 0; i < words.length; i++) {
+            INT_LE.set(array, offset + i * Integer.BYTES, words[i]);
+        }
+        buffer.writerIndex(start + words.length * Integer.BYTES);
     }
 
     public int estimateNetworkSize() {

@@ -33,6 +33,7 @@ import it.unimi.dsi.fastutil.ints.IntImmutableList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.ints.IntLists;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import org.checkerframework.checker.nullness.qual.Nullable;
 import org.cloudburstmc.math.vector.Vector3i;
 import org.cloudburstmc.nbt.NBTOutputStream;
 import org.cloudburstmc.nbt.NbtMap;
@@ -82,6 +83,25 @@ import static org.geysermc.geyser.util.ChunkUtils.indexYZXtoXZY;
 @Translator(packet = ClientboundLevelChunkWithLightPacket.class)
 public class JavaLevelChunkWithLightTranslator extends PacketTranslator<ClientboundLevelChunkWithLightPacket> {
 
+    private static final int[][] BLOCK_OFFSETS = new int[BitArrayVersion.values().length][];
+
+    static {
+        // Each destination word holds a whole number of entries, including for padded widths.
+        for (BitArrayVersion version : BitArrayVersion.values()) {
+            if (version == BitArrayVersion.V0) {
+                continue;
+            }
+            int bits = version.getId();
+            int perWord = Integer.SIZE / bits;
+            int[] offsets = new int[BlockStorage.SIZE];
+            for (int yzx = 0; yzx < offsets.length; yzx++) {
+                int xzy = indexYZXtoXZY(yzx);
+                offsets[yzx] = (xzy / perWord) * Integer.SIZE + (xzy % perWord) * bits;
+            }
+            BLOCK_OFFSETS[version.ordinal()] = offsets;
+        }
+    }
+
     @Override
     public void translate(GeyserSession session, ClientboundLevelChunkWithLightPacket packet) {
         if (session.isSpawned()) {
@@ -93,7 +113,6 @@ public class JavaLevelChunkWithLightTranslator extends PacketTranslator<Clientbo
         int chunkSize = session.getChunkCache().getChunkHeightY();
 
         DataPalette[] javaChunks = new DataPalette[chunkSize];
-        DataPalette[] javaBiomes = new DataPalette[chunkSize];
 
         final BlockEntityInfo[] blockEntities = packet.getBlockEntities();
         final List<NbtMap> bedrockBlockEntities = new ObjectArrayList<>(blockEntities.length);
@@ -102,7 +121,9 @@ public class JavaLevelChunkWithLightTranslator extends PacketTranslator<Clientbo
         BitSet bedrockOnlyBlockEntityIds = new BitSet();
 
         BedrockDimension bedrockDimension = session.getBedrockDimension();
-        int maxBedrockSectionY = (bedrockDimension.height() >> 4) - 1;
+        int biomeCount = bedrockDimension.height() >> 4;
+        int maxBedrockSectionY = biomeCount - 1;
+        BlockStorage[] biomes = new BlockStorage[biomeCount];
 
         int sectionCount;
         ByteBuf byteBuf = null;
@@ -118,7 +139,6 @@ public class JavaLevelChunkWithLightTranslator extends PacketTranslator<Clientbo
                 ChunkSection javaSection = MinecraftTypes.readChunkSection(in, BlockRegistries.BLOCK_STATES.get().size(),
                     session.javaRegistries().registry(JavaRegistries.BIOME).size());
                 javaChunks[sectionY] = javaSection.getBlockData();
-                javaBiomes[sectionY] = javaSection.getBiomeData();
 
                 int bedrockSectionY = sectionY + sectionCountDiff;
                 int subChunkIndex = sectionY + yOffset;
@@ -126,6 +146,8 @@ public class JavaLevelChunkWithLightTranslator extends PacketTranslator<Clientbo
                     // Ignore this chunk section since it goes outside the bounds accepted by the Bedrock client
                     continue;
                 }
+
+                biomes[bedrockSectionY] = BiomeTranslator.toNewBedrockBiome(session, javaSection.getBiomeData());
 
                 // No need to encode an empty section...
                 if (javaSection.isBlockCountEmpty()) {
@@ -220,35 +242,13 @@ public class JavaLevelChunkWithLightTranslator extends PacketTranslator<Clientbo
                 }
 
                 int bedrockDataBits = Integer.SIZE - Integer.numberOfLeadingZeros(javaPalette.size());
-                BitArray bedrockData = BitArrayVersion.forBitsCeil(bedrockDataBits).createArray(BlockStorage.SIZE);
+                int[] layer1Data = waterloggedPaletteIds.isEmpty() ? null : new int[BlockStorage.SIZE >> 5];
+                BitArray bedrockData = convertBlocks(javaData, BitArrayVersion.forBitsCeil(bedrockDataBits), waterloggedPaletteIds, layer1Data);
                 BlockStorage layer0 = new BlockStorage(bedrockData, bedrockPalette);
                 BlockStorage[] layers;
-
-                // Convert data array from YZX to XZY coordinate order
-                if (waterloggedPaletteIds.isEmpty()) {
-                    // No blocks are waterlogged, simply convert coordinate order
-                    // This could probably be optimized further...
-                    for (int yzx = 0; yzx < BlockStorage.SIZE; yzx++) {
-                        int paletteId = javaData.get(yzx);
-                        int xzy = indexYZXtoXZY(yzx);
-                        bedrockData.set(xzy, paletteId);
-                    }
-
+                if (layer1Data == null) {
                     layers = new BlockStorage[]{ layer0 };
                 } else {
-                    // The section contains waterlogged blocks, we need to convert coordinate order AND generate a V1 block storage for
-                    // layer 1 with palette ID 1 indicating water
-                    int[] layer1Data = new int[BlockStorage.SIZE >> 5];
-                    for (int yzx = 0; yzx < BlockStorage.SIZE; yzx++) {
-                        int paletteId = javaData.get(yzx);
-                        int xzy = indexYZXtoXZY(yzx);
-                        bedrockData.set(xzy, paletteId);
-
-                        if (waterloggedPaletteIds.get(paletteId)) {
-                            layer1Data[xzy >> 5] |= 1 << (xzy & 0x1F);
-                        }
-                    }
-                    
                     // V1 palette
                     IntList layer1Palette = IntList.of(
                             session.getBlockMappings().getBedrockAir().getRuntimeId(), // Air - see BlockStorage's constructor for more information
@@ -320,20 +320,8 @@ public class JavaLevelChunkWithLightTranslator extends PacketTranslator<Clientbo
             }
             sectionCount++;
 
-            // As of 1.18.30, the amount of biomes read is dependent on how high Bedrock thinks the dimension is
-            int biomeCount = bedrockDimension.height() >> 4;
-
             // Estimate chunk size
-            int size = 0;
-            for (int i = 0; i < sectionCount; i++) {
-                GeyserChunkSection section = sections[i];
-                if (section != null) {
-                    size += section.estimateNetworkSize();
-                } else {
-                    size += EMPTY_CHUNK_SECTION_SIZE;
-                }
-            }
-            size += ChunkUtils.EMPTY_BIOME_DATA.length * biomeCount;
+            int size = estimateSize(sections, sectionCount, biomes);
             size += 1; // Border blocks
             size += bedrockBlockEntities.size() * 64; // Conservative estimate of 64 bytes per tile entity
 
@@ -364,7 +352,7 @@ public class JavaLevelChunkWithLightTranslator extends PacketTranslator<Clientbo
                     continue;
                 }
 
-                BiomeTranslator.toNewBedrockBiome(session, javaBiomes[i + (dimensionOffset - yOffset)]).writeToNetwork(byteBuf);
+                biomes[i].writeToNetwork(byteBuf);
             }
 
             byteBuf.writeByte(0); // Border blocks - Edu edition only
@@ -399,5 +387,52 @@ public class JavaLevelChunkWithLightTranslator extends PacketTranslator<Clientbo
                 entry.getValue().updateBlock(true);
             }
         }
+    }
+
+    static int estimateSize(GeyserChunkSection[] sections, int sectionCount, BlockStorage[] biomes) {
+        int size = 0;
+        for (int i = 0; i < sectionCount; i++) {
+            GeyserChunkSection section = sections[i];
+            if (section != null) {
+                size += section.estimateNetworkSize();
+            } else {
+                size += EMPTY_CHUNK_SECTION_SIZE;
+            }
+        }
+        for (BlockStorage biome : biomes) {
+            size += biome == null ? ChunkUtils.EMPTY_BIOME_DATA.length : biome.estimateNetworkSize();
+        }
+        return size;
+    }
+
+    /**
+     * Converts 4096 palette indices from YZX to XZY order. Used for both blocks and biomes.
+     * The waterlogged IDs are only read when there is a second layer to fill.
+     */
+    public static BitArray convertBlocks(BitStorage javaData, BitArrayVersion version, @Nullable BitSet waterloggedPaletteIds, int @Nullable [] layer1Data) {
+        BitArray bedrockData = version.createArray(BlockStorage.SIZE);
+        int[] words = bedrockData.getWords();
+        int[] offsets = BLOCK_OFFSETS[version.ordinal()];
+        int bits = javaData.getBitsPerEntry();
+        int perLong = Long.SIZE / bits;
+        int mask = (1 << bits) - 1;
+        int yzx = 0;
+        for (long packed : javaData.getData()) {
+            // Ignore padding at the end of each Java word and the unused slots in the last one.
+            int end = Math.min(yzx + perLong, BlockStorage.SIZE);
+            for (; yzx < end; yzx++, packed >>>= bits) {
+                int id = (int) packed & mask;
+                if (id > version.getMaxEntryValue()) {
+                    bedrockData.set(indexYZXtoXZY(yzx), id); // Preserve the bit array's validation error
+                }
+                int offset = offsets[yzx];
+                words[offset >>> 5] |= id << (offset & 31);
+                if (layer1Data != null && waterloggedPaletteIds.get(id)) {
+                    int xzy = indexYZXtoXZY(yzx);
+                    layer1Data[xzy >>> 5] |= 1 << (xzy & 31);
+                }
+            }
+        }
+        return bedrockData;
     }
 }

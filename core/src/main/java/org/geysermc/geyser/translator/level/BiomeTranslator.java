@@ -43,6 +43,7 @@ import org.geysermc.geyser.session.GeyserSession;
 import org.geysermc.geyser.registry.java.JavaRegistries;
 import org.geysermc.geyser.registry.java.JavaRegistryLookup;
 import org.geysermc.geyser.registry.java.reader.RegistryEntryContext;
+import org.geysermc.geyser.translator.protocol.java.level.JavaLevelChunkWithLightTranslator;
 import org.geysermc.mcprotocollib.protocol.data.game.chunk.BitStorage;
 import org.geysermc.mcprotocollib.protocol.data.game.chunk.DataPalette;
 import org.geysermc.mcprotocollib.protocol.data.game.chunk.palette.GlobalPalette;
@@ -137,10 +138,6 @@ public class BiomeTranslator {
                     int biomeId = bedrockBiomeId(session, biomeTranslations, palette.idToState(firstIdx));
                     storage = new BlockStorage(SingletonBitArray.INSTANCE, IntLists.singleton(biomeId));
                 } else {
-                    // Prevent resizing by allocating what we can ahead of time
-                    BitArray bitArray = BitArrayVersion.forBitsCeil(bitStorage.getBitsPerEntry())
-                            .createArray(BlockStorage.SIZE);
-
                     IntList bedrockPalette = new IntArrayList(paletteSize);
 
                     for (int i = 0; i < paletteSize; i++) {
@@ -148,10 +145,9 @@ public class BiomeTranslator {
                         bedrockPalette.add(bedrockBiomeId(session, biomeTranslations, javaId));
                     }
 
-                    for (int i = 0; i < BIOME_CHUNK_SIZE; i++) {
-                        bitArray.set(bedrockIndex(i), bitStorage.get(i));
-                    }
-
+                    // Biomes use the same 16x16x16 layout as blocks
+                    BitArray bitArray = JavaLevelChunkWithLightTranslator.convertBlocks(bitStorage,
+                            BitArrayVersion.forBitsCeil(bitStorage.getBitsPerEntry()), null, null);
                     storage = new BlockStorage(bitArray, bedrockPalette);
                 }
             } else {

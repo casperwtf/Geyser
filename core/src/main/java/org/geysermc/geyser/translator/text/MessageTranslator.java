@@ -26,6 +26,7 @@
 package org.geysermc.geyser.translator.text;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.TranslatableComponent;
 import net.kyori.adventure.text.TranslationArgument;
 import net.kyori.adventure.text.flattener.ComponentFlattener;
@@ -187,11 +188,22 @@ public class MessageTranslator {
 
     /* ===== Java -> Bedrock conversion ===== */
 
+    private static Component renderMessage(Component message, String locale) {
+        // Literal leaves without hover text have nothing for the translation renderer to visit.
+        if (message instanceof TextComponent && message.children().isEmpty() && message.hoverEvent() == null) {
+            return message;
+        }
+        return RENDERER.render(message, locale);
+    }
+
     private static String convertMessage(Component message, String locale, boolean addLeadingResetFormat) {
         // Converting messages is quite a hot path, so the code is a bit less optimized for reading and more optimized for performance.
         try {
-            // Translate any components that require it
-            message = RENDERER.render(message, locale);
+            if (message instanceof TextComponent text && text.children().isEmpty() && text.style().isEmpty()
+                    && text.content().indexOf(ChatColor.ESCAPE) == -1) {
+                return addLeadingResetFormat && !text.content().isEmpty() ? RESET + text.content() : text.content();
+            }
+            message = renderMessage(message, locale);
 
             String legacy = BEDROCK_SERIALIZER.serialize(message);
             int legacyLength = legacy.length();
@@ -326,7 +338,7 @@ public class MessageTranslator {
     public static String convertMessageAfterClientStyle(Component message, String locale, Style clientStyle, @Nullable Style trailingStyle) {
         try {
             BedrockStyleWriter writer = new BedrockStyleWriter(COLOR_CODES, clientStyle);
-            FLATTENER.flatten(RENDERER.render(message, locale), writer);
+            FLATTENER.flatten(renderMessage(message, locale), writer);
             if (trailingStyle != null) {
                 writer.switchTo(trailingStyle);
             }
