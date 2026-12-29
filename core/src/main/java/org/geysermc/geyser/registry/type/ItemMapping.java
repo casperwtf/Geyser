@@ -25,7 +25,6 @@
 
 package org.geysermc.geyser.registry.type;
 
-import com.google.common.collect.SortedSetMultimap;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
@@ -35,9 +34,11 @@ import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.cloudburstmc.protocol.bedrock.data.definitions.BlockDefinition;
 import org.cloudburstmc.protocol.bedrock.data.definitions.ItemDefinition;
-import org.geysermc.geyser.item.GeyserCustomMappingData;
 import org.geysermc.geyser.item.Items;
+import org.geysermc.geyser.item.custom.CustomItemMatcher;
 import org.geysermc.geyser.item.type.Item;
+
+import java.util.Map;
 
 @Value
 @Builder
@@ -68,10 +69,10 @@ public class ItemMapping {
     String translationString;
 
     /**
-     * A map of item models and all of their custom items, sorted from most definition predicates to least, which is important when matching predicates.
+     * The custom items of this item by item model, or null if it has none.
      */
     @Nullable
-    SortedSetMultimap<Key, GeyserCustomMappingData> customItemDefinitions;
+    Map<Key, CustomItemMatcher> customItems;
 
     @Builder.Default
     boolean containsV1Mappings = false;

@@ -25,8 +25,6 @@
 
 package org.geysermc.geyser.translator.level;
 
-import it.unimi.dsi.fastutil.ints.IntArrayList;
-import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.ints.IntLists;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.cloudburstmc.nbt.NbtMap;
@@ -35,15 +33,13 @@ import org.geysermc.geyser.level.BedrockDimension;
 import org.geysermc.geyser.level.JavaBiome;
 import org.geysermc.geyser.level.JavaDimension;
 import org.geysermc.geyser.level.chunk.BlockStorage;
-import org.geysermc.geyser.level.chunk.bitarray.BitArray;
-import org.geysermc.geyser.level.chunk.bitarray.BitArrayVersion;
+import org.geysermc.geyser.level.chunk.PaletteTranscoder;
 import org.geysermc.geyser.level.chunk.bitarray.SingletonBitArray;
 import org.geysermc.geyser.registry.Registries;
 import org.geysermc.geyser.session.GeyserSession;
 import org.geysermc.geyser.registry.java.JavaRegistries;
 import org.geysermc.geyser.registry.java.JavaRegistryLookup;
 import org.geysermc.geyser.registry.java.reader.RegistryEntryContext;
-import org.geysermc.mcprotocollib.protocol.data.game.chunk.BitStorage;
 import org.geysermc.mcprotocollib.protocol.data.game.chunk.DataPalette;
 import org.geysermc.mcprotocollib.protocol.data.game.chunk.palette.GlobalPalette;
 import org.geysermc.mcprotocollib.protocol.data.game.chunk.palette.Palette;
@@ -60,8 +56,6 @@ public class BiomeTranslator {
      * {@link #bedrockBiomeId(GeyserSession, JavaRegistryLookup, int)}.
      */
     public static final int UNKNOWN_BIOME = -1;
-
-    private static final int BIOME_CHUNK_SIZE = 16 * 16 * 16;
 
     public static JavaBiome loadServerBiome(RegistryEntryContext entry) {
         NbtMap data = entry.dataAsMap();
@@ -107,7 +101,7 @@ public class BiomeTranslator {
         return Registries.BIOME_IDENTIFIERS.get().getOrDefault(identifier, 0);
     }
 
-    public static BlockStorage toNewBedrockBiome(GeyserSession session, DataPalette biomeData) {
+    public static BlockStorage toNewBedrockBiome(GeyserSession session, DataPalette biomeData, PaletteTranscoder transcoder) {
         JavaRegistryLookup<JavaBiome> biomeTranslations = session.javaRegistries().registry(JavaRegistries.BIOME);
         // As of 1.17.10: the client expects the same format as a chunk but filled with biomes
         // As of 1.18 this is the same as Java Edition
@@ -119,40 +113,17 @@ public class BiomeTranslator {
         } else {
             BlockStorage storage;
             if (!(palette instanceof GlobalPalette)) {
-                BitStorage bitStorage = biomeData.getStorage();
-                int paletteSize = palette.size();
+                transcoder.read(biomeData.getStorage());
 
-                // Fast-path: if all 4096 biome cells use the same palette index,
-                // use a singleton instead of computing the full BitArray
-                int firstIdx = bitStorage.get(0);
-                boolean allSame = true;
-                for (int i = 1; i < BIOME_CHUNK_SIZE; i++) {
-                    if (bitStorage.get(i) != firstIdx) {
-                        allSame = false;
-                        break;
-                    }
-                }
-
-                if (allSame) {
-                    int biomeId = bedrockBiomeId(session, biomeTranslations, palette.idToState(firstIdx));
+                if (transcoder.isUniform()) {
+                    int biomeId = bedrockBiomeId(session, biomeTranslations, palette.idToState(transcoder.get(0)));
                     storage = new BlockStorage(SingletonBitArray.INSTANCE, IntLists.singleton(biomeId));
                 } else {
-                    // Prevent resizing by allocating what we can ahead of time
-                    BitArray bitArray = BitArrayVersion.forBitsCeil(bitStorage.getBitsPerEntry())
-                            .createArray(BlockStorage.SIZE);
-
-                    IntList bedrockPalette = new IntArrayList(paletteSize);
-
-                    for (int i = 0; i < paletteSize; i++) {
-                        int javaId = palette.idToState(i);
-                        bedrockPalette.add(bedrockBiomeId(session, biomeTranslations, javaId));
+                    int[] bedrockIds = new int[palette.size()];
+                    for (int i = 0; i < bedrockIds.length; i++) {
+                        bedrockIds[i] = bedrockBiomeId(session, biomeTranslations, palette.idToState(i));
                     }
-
-                    for (int i = 0; i < BIOME_CHUNK_SIZE; i++) {
-                        bitArray.set(bedrockIndex(i), bitStorage.get(i));
-                    }
-
-                    storage = new BlockStorage(bitArray, bedrockPalette);
+                    storage = transcoder.write(bedrockIds);
                 }
             } else {
                 storage = new BlockStorage(0);

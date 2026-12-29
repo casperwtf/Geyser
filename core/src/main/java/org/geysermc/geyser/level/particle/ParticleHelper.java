@@ -25,20 +25,19 @@
 
 package org.geysermc.geyser.level.particle;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonPrimitive;
 import org.cloudburstmc.math.vector.Vector3f;
 
 import java.util.Collection;
-import java.util.Collections;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 
+/**
+ * Writes Molang variables for particles as JSON. This happens for every single particle, so there is no JSON tree in between.
+ */
 public final class ParticleHelper {
-    public static final ValueSerializer<Float> FLOAT = createSerializer("float", JsonPrimitive::new);
-    public static final ValueSerializer<Collection<Variable<?>>> MEMBER_ARRAY = createSerializer("member_array", ParticleHelper::serializeVariables);
+    public static final ValueSerializer<Float> FLOAT = new ValueSerializer<>("float", (json, value) -> json.append(value.floatValue()));
+    public static final ValueSerializer<Collection<Variable<?>>> MEMBER_ARRAY = new ValueSerializer<>("member_array", ParticleHelper::writeVariables);
     public static final ValueSerializer<Integer> RGB_COLOR = MEMBER_ARRAY.compose(rgb -> {
         float red = ((rgb >> 16) & 0xFF) / 255.0F;
         float green = ((rgb >> 8) & 0xFF) / 255.0F;
@@ -58,82 +57,62 @@ public final class ParticleHelper {
 
     public static final String DEFAULT_COLOR_VARIABLE = "variable.color";
 
-    private static <T> ValueSerializer<T> createSerializer(String name, Function<T, ? extends JsonElement> serializer) {
-        return new ValueSerializer<T>() {
-            @Override
-            public String type() {
-                return name;
-            }
-
-            @Override
-            public JsonElement serialize(T value) {
-                return serializer.apply(value);
-            }
-        };
-    }
-
     private ParticleHelper() {}
 
+    /**
+     * @param name the name of the Molang variable. This isn't escaped, so it can't have any characters that JSON would need that for
+     */
     public static <T> Variable<T> createVariable(String name, ValueSerializer<T> serializer, T value) {
-        return new Variable<>(name, value, serializer);
+        return new Variable<>(name, serializer, value);
     }
 
-    public static <T> JsonElement serializeVariable(String name, ValueSerializer<T> serializer, T value) {
-        return serializeVariables(Collections.singleton(createVariable(name, serializer, value)));
+    public static <T> String serializeVariable(String name, ValueSerializer<T> serializer, T value) {
+        return serializeVariables(List.of(createVariable(name, serializer, value)));
     }
 
-    public static JsonElement serializeVariables(Collection<Variable<?>> variables) {
-        JsonArray array = new JsonArray();
-        variables.forEach(variable -> array.add(variable.serialize()));
-        return array;
+    public static String serializeVariables(Collection<Variable<?>> variables) {
+        StringBuilder json = new StringBuilder(768); // Fits a trail, which has the most variables
+        writeVariables(json, variables);
+        return json.toString();
     }
 
-    public static JsonElement serializeColor(int rgb) {
+    public static String serializeColor(int rgb) {
         return serializeVariable(DEFAULT_COLOR_VARIABLE, RGB_COLOR, rgb);
     }
 
-    public interface ValueSerializer<T> {
+    private static void writeVariables(StringBuilder json, Collection<Variable<?>> variables) {
+        json.append('[');
+        String separator = "";
+        for (Variable<?> variable : variables) {
+            json.append(separator);
+            variable.write(json);
+            separator = ",";
+        }
+        json.append(']');
+    }
 
-        String type();
+    public record ValueSerializer<T>(String type, BiConsumer<StringBuilder, T> writer) {
 
-        JsonElement serialize(T value);
-
-        default <C> ValueSerializer<C> compose(Function<C, T> composer) {
-            return new ValueSerializer<>() {
-                @Override
-                public String type() {
-                    return ValueSerializer.this.type();
-                }
-
-                @Override
-                public JsonElement serialize(C value) {
-                    return ValueSerializer.this.serialize(composer.apply(value));
-                }
-            };
+        <C> ValueSerializer<C> compose(Function<C, T> composer) {
+            return new ValueSerializer<>(type, (json, value) -> writer.accept(json, composer.apply(value)));
         }
     }
 
-    public static final class Variable<T> {
-        private final String name;
-        private final T value;
-        private final ValueSerializer<T> serializer;
+    public record Variable<T>(String name, ValueSerializer<T> serializer, T value) {
 
-        private Variable(String name, T value, ValueSerializer<T> serializer) {
-            this.name = name;
-            this.value = value;
-            this.serializer = serializer;
+        /**
+         * @return the same variable with an already serialized value, for when multiple particles use it
+         */
+        public Variable<String> preSerialized() {
+            StringBuilder json = new StringBuilder();
+            serializer.writer().accept(json, value);
+            return new Variable<>(name, new ValueSerializer<>(serializer.type(), StringBuilder::append), json.toString());
         }
 
-        private JsonElement serialize() {
-            JsonObject variable = new JsonObject();
-            variable.addProperty("name", name);
-
-            JsonObject value = new JsonObject();
-            value.addProperty("type", serializer.type());
-            value.add("value", serializer.serialize(this.value));
-            variable.add("value", value);
-
-            return variable;
+        private void write(StringBuilder json) {
+            json.append("{\"name\":\"").append(name).append("\",\"value\":{\"type\":\"").append(serializer.type()).append("\",\"value\":");
+            serializer.writer().accept(json, value);
+            json.append("}}");
         }
     }
 }

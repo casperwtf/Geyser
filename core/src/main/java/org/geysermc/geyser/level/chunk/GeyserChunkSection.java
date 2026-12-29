@@ -69,7 +69,7 @@ public class GeyserChunkSection {
     }
 
     public int estimateNetworkSize() {
-        int size = 2; // Version + storage count
+        int size = 3; // Version, storage count and subchunk index
         for (BlockStorage blockStorage : this.storage) {
             size += blockStorage.estimateNetworkSize();
         }

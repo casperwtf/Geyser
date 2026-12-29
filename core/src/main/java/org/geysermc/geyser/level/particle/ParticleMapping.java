@@ -25,7 +25,6 @@
 
 package org.geysermc.geyser.level.particle;
 
-import com.google.gson.JsonElement;
 import net.kyori.adventure.key.Key;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.cloudburstmc.math.vector.Vector3f;
@@ -82,12 +81,13 @@ public sealed interface ParticleMapping {
 
         @Override
         public Function<ParticleRandomization, BedrockPacket> mapParticle(GeyserSession session, @Nullable ParticleData particleData) {
+            String particle = identifier.toString();
             return randomization -> {
                 if (color.isEmpty()) {
-                    return ParticleMapping.createParticleEffectPacket(session, identifier.toString(), randomization.position());
+                    return ParticleMapping.createParticleEffectPacket(session, particle, randomization.position());
                 }
                 ParticleColor colorSettings = color.orElseThrow();
-                return ParticleMapping.createParticleEffectPacket(session, identifier.toString(), randomization.position(),
+                return ParticleMapping.createParticleEffectPacket(session, particle, randomization.position(),
                     ParticleHelper.serializeVariable(colorSettings.variable(), ParticleHelper.RGB_COLOR, colorSettings.apply(randomization)));
             };
         }
@@ -125,7 +125,8 @@ public sealed interface ParticleMapping {
         // None of the built-in mappings depend on randomization, so make them simpler by only passing the position
         @Override
         default Function<ParticleRandomization, BedrockPacket> mapParticle(GeyserSession session, @Nullable ParticleData particleData) {
-            return randomization -> map(session, particleData).apply(randomization.position());
+            Function<Vector3f, BedrockPacket> mapper = map(session, particleData);
+            return randomization -> mapper.apply(randomization.position());
         }
 
         Function<Vector3f, BedrockPacket> map(GeyserSession session, @Nullable ParticleData particleData);
@@ -167,10 +168,12 @@ public sealed interface ParticleMapping {
                 // Is in seconds
                 float lifetime = waterBlocks * 5.0F / 20.0F;
 
-                return position -> createParticleEffectPacket(session, geyserParticle(type), position, ParticleHelper.serializeVariables(List.of(
+                String variables = ParticleHelper.serializeVariables(List.of(
                     ParticleHelper.createVariable("variable.plume_height", ParticleHelper.FLOAT, plumeHeight),
                     ParticleHelper.createVariable("variable.active_time", ParticleHelper.FLOAT, lifetime)
-                )));
+                ));
+
+                return position -> createParticleEffectPacket(session, geyserParticle(type), position, variables);
             };
             // FIXME broken - uses the wrong colours, see https://github.com/GeyserMC/Geyser/issues/4803
             case FALLING_DUST -> (session, data) -> {
@@ -211,8 +214,11 @@ public sealed interface ParticleMapping {
             };
             // power option might not be possible?
             // INSTANT_EFFECT doesn't exist on bedrock, EFFECT comes closest
-            case EFFECT, INSTANT_EFFECT -> (session, data) -> position
-                -> createParticleEffectPacket(session, "minecraft:mobspell_emitter", position, ParticleHelper.serializeColor(((SpellParticleData) data).getColor()));
+            case EFFECT, INSTANT_EFFECT -> (session, data) -> {
+                String color = ParticleHelper.serializeColor(((SpellParticleData) data).getColor());
+
+                return position -> createParticleEffectPacket(session, "minecraft:mobspell_emitter", position, color);
+            };
             case VIBRATION -> (session, particleData) -> {
                 VibrationParticleData data = (VibrationParticleData) particleData;
 
@@ -254,13 +260,17 @@ public sealed interface ParticleMapping {
                     return packet;
                 };
             };
-            case TINTED_LEAVES -> (session, data) -> position
-                -> createParticleEffectPacket(session, "minecraft:biome_tinted_leaves_particle", position, ParticleHelper.serializeColor(((ColorParticleData) data).getColor()));
+            case TINTED_LEAVES -> (session, data) -> {
+                String color = ParticleHelper.serializeColor(((ColorParticleData) data).getColor());
+
+                return position -> createParticleEffectPacket(session, "minecraft:biome_tinted_leaves_particle", position, color);
+            };
             case TRAIL -> (session, particleData) -> {
                 TrailParticleData data = (TrailParticleData) particleData;
                 Vector3f target = data.target().toFloat();
-                int rgb = data.color();
                 float lifetime = Math.max(data.duration(), 1) / 20f;
+                ParticleHelper.Variable<?> color = ParticleHelper.createVariable("variable.color", ParticleHelper.RGB_COLOR, data.color()).preSerialized();
+                ParticleHelper.Variable<?> maxLifetime = ParticleHelper.createVariable("variable.max_lifetime", ParticleHelper.FLOAT, lifetime).preSerialized();
 
                 return position -> {
                     Vector3f direction = target.sub(position);
@@ -269,8 +279,8 @@ public sealed interface ParticleMapping {
 
                     return createParticleEffectPacket(session, "minecraft:creaking_heart_trail", position, ParticleHelper.serializeVariables(List.of(
                         ParticleHelper.createVariable("variable.direction", ParticleHelper.VECTOR3F, normalized),
-                        ParticleHelper.createVariable("variable.color", ParticleHelper.RGB_COLOR, rgb),
-                        ParticleHelper.createVariable("variable.max_lifetime", ParticleHelper.FLOAT, lifetime),
+                        color,
+                        maxLifetime,
                         ParticleHelper.createVariable("variable.particle_initial_speed", ParticleHelper.FLOAT, distance / lifetime)
                     )));
                 };
@@ -288,8 +298,8 @@ public sealed interface ParticleMapping {
     }
 
     private static SpawnParticleEffectPacket createParticleEffectPacket(GeyserSession session, String particle, Vector3f position,
-                                                                        JsonElement json) {
-        return createParticleEffectPacket(session, particle, position, Optional.of(json.toString()));
+                                                                        String json) {
+        return createParticleEffectPacket(session, particle, position, Optional.of(json));
     }
 
     private static SpawnParticleEffectPacket createParticleEffectPacket(GeyserSession session, String particle, Vector3f position,

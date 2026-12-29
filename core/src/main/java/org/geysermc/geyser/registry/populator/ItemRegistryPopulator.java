@@ -74,6 +74,7 @@ import org.geysermc.geyser.inventory.item.StoredItemMappings;
 import org.geysermc.geyser.item.GeyserCustomMappingData;
 import org.geysermc.geyser.item.Items;
 import org.geysermc.geyser.item.TooltipOptions;
+import org.geysermc.geyser.item.custom.CustomItemMatcher;
 import org.geysermc.geyser.item.custom.GeyserCustomItemDefinition;
 import org.geysermc.geyser.item.custom.impl.predicates.GeyserRangeDispatchPredicate;
 import org.geysermc.geyser.item.exception.InvalidItemComponentsException;
@@ -504,10 +505,10 @@ public class ItemRegistryPopulator {
 
                 // Add the custom item properties, if applicable
                 boolean containsOldMappings = false;
-                SortedSetMultimap<Key, GeyserCustomMappingData> customItemDefinitions;
                 Collection<CustomItemDefinition> customItemsToLoad = customItems.get(MinecraftKey.keyToIdentifier(javaItem.javaKey()));
                 if (!customItemsToLoad.isEmpty()) {
-                    customItemDefinitions = MultimapBuilder.hashKeys(customItemsToLoad.size()).treeSetValues(new CustomItemDefinitionComparator()).build();
+                    // Sorted from most predicates to least, which is important when matching predicates
+                    SortedSetMultimap<Key, GeyserCustomMappingData> customItemDefinitions = MultimapBuilder.hashKeys(customItemsToLoad.size()).treeSetValues(new CustomItemDefinitionComparator()).build();
 
                     for (CustomItemDefinition customItem : customItemsToLoad) {
                         int customProtocolId = nextFreeBedrockId++;
@@ -556,10 +557,8 @@ public class ItemRegistryPopulator {
                             }
                         }
                     }
-                } else {
-                    customItemDefinitions = null;
+                    mappingBuilder.customItems(CustomItemMatcher.byModel(customItemDefinitions));
                 }
-                mappingBuilder.customItemDefinitions(customItemDefinitions);
                 mappingBuilder.containsV1Mappings(containsOldMappings);
 
                 ItemMapping mapping = mappingBuilder.build();
@@ -587,7 +586,6 @@ public class ItemRegistryPopulator {
                     .bedrockDefinition(lightBlock)
                     .bedrockData(0)
                     .bedrockBlockDefinition(null)
-                    .customItemDefinitions(null)
                     .build();
                 lightBlocks.put(lightBlock.getRuntimeId(), lightBlockEntry);
             }
@@ -604,7 +602,6 @@ public class ItemRegistryPopulator {
                     .bedrockDefinition(lodestoneCompass)
                     .bedrockData(0)
                     .bedrockBlockDefinition(null)
-                    .customItemDefinitions(null)
                     .build();
 
             final IntSet nonVanillaCustomItemIds = new IntOpenHashSet();

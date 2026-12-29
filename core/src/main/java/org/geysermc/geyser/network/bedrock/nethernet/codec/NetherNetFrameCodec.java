@@ -45,11 +45,16 @@ public class NetherNetFrameCodec extends MessageToMessageCodec<ByteBuf, BedrockB
 
     @Override
     protected void encode(ChannelHandlerContext ctx, BedrockBatchWrapper msg, List<Object> out) {
-        if (msg.getCompressed() == null) {
+        ByteBuf compressed = msg.getCompressed();
+        if (compressed == null) {
             throw new IllegalStateException("Bedrock batch was not compressed");
         }
-        // Slice so the channel, which fragments by absolute index, always sees a reader index of 0
-        out.add(msg.getCompressed().retainedSlice());
+        // A shared batch or an offset payload still needs its own zero-based view.
+        if (compressed.readerIndex() == 0 && msg.refCnt() == 1 && compressed.refCnt() == 1) {
+            out.add(compressed.retain());
+        } else {
+            out.add(compressed.retainedSlice());
+        }
     }
 
     @Override
