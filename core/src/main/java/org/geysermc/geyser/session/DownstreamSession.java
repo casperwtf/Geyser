@@ -30,6 +30,7 @@ import lombok.RequiredArgsConstructor;
 import net.kyori.adventure.text.Component;
 import org.checkerframework.checker.nullness.qual.NonNull;
 import org.geysermc.geyser.api.network.MessageDirection;
+import org.geysermc.mcprotocollib.network.ClientSession;
 import org.geysermc.mcprotocollib.network.packet.Packet;
 import org.geysermc.mcprotocollib.network.session.ClientNetworkSession;
 import org.geysermc.mcprotocollib.protocol.codec.MinecraftPacket;
@@ -39,7 +40,14 @@ import org.geysermc.mcprotocollib.protocol.data.ProtocolState;
 @RequiredArgsConstructor
 public class DownstreamSession {
     private final GeyserSession geyserSession;
-    private final ClientNetworkSession session;
+    private final ClientNetworkSession networkSession;
+
+    /**
+     * Extensions built against Geyser 2.12 link to this exact return type.
+     */
+    public ClientSession getSession() {
+        return this.networkSession;
+    }
 
     public void sendPacket(@NonNull Packet packet) {
         packet = this.geyserSession.getNetwork().handleJavaPacket((MinecraftPacket) packet, MessageDirection.SERVERBOUND);
@@ -47,23 +55,23 @@ public class DownstreamSession {
             return;
         }
 
-        this.session.send(packet);
+        this.networkSession.send(packet);
     }
 
     public void disconnect(Component reason) {
-        this.session.disconnect(reason);
+        this.networkSession.disconnect(reason);
     }
 
     public void disconnect(Component reason, Throwable throwable) {
-        this.session.disconnect(reason, throwable);
+        this.networkSession.disconnect(reason, throwable);
     }
 
     public boolean isClosed() {
-        return !this.session.isConnected();
+        return !this.networkSession.isConnected();
     }
 
     public boolean isState(ProtocolState state) {
         // Inbound and outbound state should always be the same?
-        return session.getPacketProtocol().getInboundState() == state;
+        return this.networkSession.getPacketProtocol().getInboundState() == state;
     }
 }

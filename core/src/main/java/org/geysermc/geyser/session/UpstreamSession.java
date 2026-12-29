@@ -47,6 +47,13 @@ public class UpstreamSession {
     private boolean initialized = false;
     private Queue<BedrockPacket> postStartGamePackets = new ArrayDeque<>();
 
+    /**
+     * For extension wrappers built against Geyser 2.12, which override both send methods and forward to the wrapped session.
+     */
+    public UpstreamSession(BedrockServerSession session) {
+        this(null, session);
+    }
+
     public void sendPacket(@NonNull BedrockPacket packet) {
         packet = this.geyserSession.getNetwork().handleBedrockPacket(packet, MessageDirection.CLIENTBOUND);
         if (packet == null) {

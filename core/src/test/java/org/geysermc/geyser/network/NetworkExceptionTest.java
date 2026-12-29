@@ -128,7 +128,7 @@ public class NetworkExceptionTest {
     void rawJavaSendInWrongProtocolStateBlamesExtension() {
         mockContext(context -> {
             GeyserSession session = Mockito.mock(GeyserSession.class, Mockito.RETURNS_DEEP_STUBS);
-            Mockito.when(session.getDownstream().getSession().getPacketProtocol().getOutboundState())
+            Mockito.when(session.getDownstream().getNetworkSession().getPacketProtocol().getOutboundState())
                     .thenReturn(org.geysermc.mcprotocollib.protocol.data.ProtocolState.GAME);
             GeyserNetwork network = new GeyserNetwork(session);
 

@@ -275,7 +275,7 @@ public class GeyserNetwork implements Network {
                     ByteBufMessageBuffer buffer = ByteBufCodec.INSTANCE.createBuffer();
                     encode(channel, packet, buffer);
 
-                    MinecraftProtocol protocol = this.session.getDownstream().getSession().getPacketProtocol();
+                    MinecraftProtocol protocol = this.session.getDownstream().getNetworkSession().getPacketProtocol();
                     Packet javaPacket;
                     if (direction == MessageDirection.CLIENTBOUND) {
                         javaPacket = protocol.getInboundPacketRegistry().createClientboundPacket(packetId, buffer.buffer());
@@ -426,7 +426,7 @@ public class GeyserNetwork implements Network {
                     continue;
                 }
                 if (packetId == null) {
-                    MinecraftProtocol protocol = this.session.getDownstream().getSession().getPacketProtocol();
+                    MinecraftProtocol protocol = this.session.getDownstream().getNetworkSession().getPacketProtocol();
                     if (direction == MessageDirection.CLIENTBOUND) {
                         packetId = protocol.getInboundPacketRegistry().getClientboundId(packet.getClass());
                     } else {
@@ -450,7 +450,7 @@ public class GeyserNetwork implements Network {
                 handled = result == null;
                 if (!handled && result != data) {
                     ByteBuf modified = Unpooled.wrappedBuffer(result);
-                    MinecraftProtocol protocol = this.session.getDownstream().getSession().getPacketProtocol();
+                    MinecraftProtocol protocol = this.session.getDownstream().getNetworkSession().getPacketProtocol();
                     packet = (MinecraftPacket) (direction == MessageDirection.CLIENTBOUND
                             ? protocol.getInboundPacketRegistry().createClientboundPacket(packetId, modified)
                             : protocol.getOutboundPacketRegistry().createServerboundPacket(packetId, modified));

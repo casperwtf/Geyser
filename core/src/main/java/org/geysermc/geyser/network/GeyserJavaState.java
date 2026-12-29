@@ -34,7 +34,7 @@ public record GeyserJavaState(GeyserSession session) implements JavaState {
 
     @Override
     public @NonNull ProtocolState inbound() {
-        org.geysermc.mcprotocollib.protocol.data.ProtocolState implState = this.session.getDownstream().getSession().getPacketProtocol().getInboundState();
+        org.geysermc.mcprotocollib.protocol.data.ProtocolState implState = this.session.getDownstream().getNetworkSession().getPacketProtocol().getInboundState();
         return switch (implState) {
             case HANDSHAKE -> ProtocolState.HANDSHAKE;
             case STATUS -> ProtocolState.STATUS;
@@ -46,7 +46,7 @@ public record GeyserJavaState(GeyserSession session) implements JavaState {
 
     @Override
     public @NonNull ProtocolState outbound() {
-        org.geysermc.mcprotocollib.protocol.data.ProtocolState implState = this.session.getDownstream().getSession().getPacketProtocol().getOutboundState();
+        org.geysermc.mcprotocollib.protocol.data.ProtocolState implState = this.session.getDownstream().getNetworkSession().getPacketProtocol().getOutboundState();
         return switch (implState) {
             case HANDSHAKE -> ProtocolState.HANDSHAKE;
             case STATUS -> ProtocolState.STATUS;

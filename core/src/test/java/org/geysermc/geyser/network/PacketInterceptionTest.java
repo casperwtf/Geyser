@@ -205,7 +205,7 @@ public class PacketInterceptionTest {
         mockContext(context -> {
             GeyserSession session = gameStateSession();
             PacketRegistry packets = MinecraftCodec.CODEC.getCodec(org.geysermc.mcprotocollib.protocol.data.ProtocolState.GAME);
-            Mockito.when(session.getDownstream().getSession().getPacketProtocol().getOutboundPacketRegistry()).thenReturn(packets);
+            Mockito.when(session.getDownstream().getNetworkSession().getPacketProtocol().getOutboundPacketRegistry()).thenReturn(packets);
             GeyserNetwork network = new GeyserNetwork(session);
 
             int packetId = packets.getServerboundId(ServerboundKeepAlivePacket.class);
@@ -285,7 +285,7 @@ public class PacketInterceptionTest {
 
     private static GeyserSession gameStateSession() {
         GeyserSession session = Mockito.mock(GeyserSession.class, Mockito.RETURNS_DEEP_STUBS);
-        Mockito.when(session.getDownstream().getSession().getPacketProtocol().getOutboundState())
+        Mockito.when(session.getDownstream().getNetworkSession().getPacketProtocol().getOutboundState())
                 .thenReturn(org.geysermc.mcprotocollib.protocol.data.ProtocolState.GAME);
         return session;
     }
