@@ -106,6 +106,27 @@ dependencies {
     api(libs.bstats)
 }
 
+val jmh = sourceSets.create("jmh") {
+    compileClasspath += sourceSets.main.get().output
+    runtimeClasspath += sourceSets.main.get().output
+}
+
+configurations[jmh.implementationConfigurationName].extendsFrom(configurations.implementation.get())
+configurations[jmh.runtimeOnlyConfigurationName].extendsFrom(configurations.runtimeOnly.get())
+
+dependencies {
+    add(jmh.implementationConfigurationName, libs.jmh.core)
+    add(jmh.annotationProcessorConfigurationName, libs.jmh.generator)
+    add(jmh.runtimeOnlyConfigurationName, libs.gson.runtime)
+}
+
+tasks.register<JavaExec>("jmh") {
+    group = "benchmark"
+    description = "Run core microbenchmarks. Pass JMH options with --args."
+    classpath = jmh.runtimeClasspath
+    mainClass.set("org.openjdk.jmh.Main")
+}
+
 abstract class CommitMessageValueSource : RepositoryValueSource.Parameterless<String>() {
     override fun obtain(repository: Git): String? {
         val headCommitId = repository.repository.resolve("HEAD")

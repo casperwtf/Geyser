@@ -37,6 +37,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -44,6 +45,25 @@ class BedrockStyleWriterTest {
     private static final BedrockStyleWriter.ColorCodes CODES = new BedrockStyleWriter.ColorCodes(javaFormatsWithoutStrikethroughAndUnderline());
     private static final Style LORE = Style.style(NamedTextColor.DARK_PURPLE, TextDecoration.ITALIC);
     private static final Style NAME = Style.style(TextDecoration.ITALIC);
+
+    @Test
+    void repeatedAndCollidingRgbValuesMatchNearestColor() {
+        List<CharacterAndFormat> formats = javaFormatsWithoutStrikethroughAndUnderline();
+        List<TextColor> colors = new ArrayList<>();
+        for (CharacterAndFormat format : formats) {
+            if (format.format() instanceof TextColor color) {
+                colors.add(color);
+            }
+        }
+        Random random = new Random(123);
+        for (int i = 0; i < 4096; i++) {
+            TextColor color = TextColor.color(random.nextInt(1 << 24));
+            TextColor nearest = TextColor.nearestColorTo(colors, color);
+            char expected = CODES.code(nearest);
+            assertEquals(expected, CODES.code(color));
+            assertEquals(expected, CODES.code(TextColor.color(color.value())));
+        }
+    }
 
     @Test
     void sameStyleAsClientNeedsNoCodes() {

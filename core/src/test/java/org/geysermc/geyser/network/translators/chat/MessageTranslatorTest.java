@@ -137,6 +137,18 @@ public class MessageTranslatorTest {
 
     // TODO should be parameterised test
     @Test
+    public void literalMessagesPreserveResetsAndLegacyFormatting() {
+        for (String value : new String[]{"", "Raid 75%", "a\nb", "§r", "§aGreen\nline", "end§", "雪"}) {
+            Component literal = Component.text(value);
+            Component wrapped = Component.empty().append(literal);
+            Assertions.assertEquals(MessageTranslator.convertMessage(wrapped, "en_US"),
+                    MessageTranslator.convertMessage(literal, "en_US"));
+            Assertions.assertEquals(MessageTranslator.convertMessageRaw(wrapped, "en_US"),
+                    MessageTranslator.convertMessageRaw(literal, "en_US"));
+        }
+    }
+
+    @Test
     public void convertMessage() {
         for (Map.Entry<Component, String> entry : messages.entrySet()) {
             String bedrockMessage = MessageTranslator.convertMessage(entry.getKey(), "en_US");
